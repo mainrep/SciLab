@@ -13,7 +13,7 @@ FastAPI (main.py)
         │
         ├── validates and re-encodes photo with Pillow
         │
-        ├── sends image/text to Google Gemini API
+        ├── sends image/text to NVIDIA Chat Completions API
         │
         └── saves the generated analysis and conversation text
                   │
@@ -21,7 +21,7 @@ FastAPI (main.py)
              Neon PostgreSQL
 ```
 
-Follow-up messages travel from the browser to `/api/explorations/{id}/messages`. The backend loads the saved conversation context from the database, adds the new learner message, calls the Gemini API and saves the reply. The browser never contacts Google Gemini directly.
+Follow-up messages travel from the browser to `/api/explorations/{id}/messages`. The backend loads the saved conversation context from the database, adds the new learner message, calls the NVIDIA Chat Completions API and saves the reply. The browser never contacts NVIDIA directly.
 
 ## 2. Frontend
 
@@ -55,15 +55,15 @@ Model-generated text is inserted with `textContent`, not `innerHTML`. This preve
 3. Correct image orientation.
 4. Resize large images.
 5. Re-encode as JPEG, which discards embedded EXIF metadata.
-6. Convert the processed image into a JPEG bytes for Gemini image input.
+6. Convert the processed image into a Base64 data URL for the NVIDIA Chat Completions API.
 
 The original image is held in memory for the request and is not saved in the application database or filesystem.
 
 ## 5. AI integration
 
-`generate_gemini()` uses the official Google Gen AI Python SDK (`google-genai`) to call the Gemini API. The key is read from `GEMINI_API_KEY` in the backend environment. The initial request uses JSON structured output based on the `InitialAnalysis` Pydantic model, so the backend receives a predictable object containing the object name, visible observations, Physics connections and a starter question. Follow-up requests send the saved conversation turns back to Gemini so the learner can have a continuing conversation. The SDK call runs in a worker thread so it does not block FastAPI's event loop.
+`call_nvidia()` sends an authenticated HTTP request to `https://integrate.api.nvidia.com/v1/chat/completions`. The API key is read from `NVIDIA_API_KEY` in the backend environment. The initial request uses Structured Outputs so the backend receives a predictable object containing the object name, visible observations, Physics connections and a starter question. Follow-up requests use regular text responses so the learner can have a natural conversation.
 
-`GEMINI_MODEL` is configurable. The default is `gemini-3.8-flash`; use a different vision-capable model if that model is not enabled for your API project. API model availability and billing are controlled by the API account, not by the code.
+`NVIDIA_MODEL` is configurable. The default is `nvidia/nemotron-3.5-super-vl-120b-a12b`. NVIDIA API access and usage limits are controlled by the NVIDIA account, not by the code.
 
 ## 6. Database
 
@@ -94,3 +94,6 @@ Neon PostgreSQL is used when `DATABASE_URL` is set. An empty `DATABASE_URL` sele
 8. Test camera permission, camera denial fallback, gallery selection, drag-and-drop, invalid formats and files larger than 5 MB.
 9. Turn off the network after the first visit: the app shell should open, but live AI calls should not be made.
 10. Check `/api/health` before testing the live AI connection. Confirm both `ai_configured` and `database_ready` are true.
+
+
+NVIDIA's hosted trial endpoint may log prompts and responses according to its trial terms. Avoid uploading confidential information or personal data, and review NVIDIA's current data policies before inviting other students.

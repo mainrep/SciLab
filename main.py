@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import base64
-import asyncio
 import io
 import json
 import logging
@@ -15,8 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
 
-from google import genai
-from google.genai import types
+import httpx
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse
@@ -34,9 +32,9 @@ BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
 load_dotenv(BASE_DIR / ".env")
 
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash").strip()
-gemini_client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
+NVIDIA_API_KEY = os.getenv("NVIDIA_API_KEY", "").strip()
+NVIDIA_MODEL = os.getenv("NVIDIA_MODEL", "nvidia/nemotron-3.5-super-vl-120b-a12b").strip()
+NVIDIA_CHAT_COMPLETIONS_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 MAX_IMAGE_PIXELS = 25_000_000
 MAX_IMAGE_DIMENSION = 1600
@@ -220,55 +218,20 @@ def image_data_url(raw_bytes: bytes) -> str:
         raise HTTPException(status_code=400, detail="The selected file could not be read as an image.") from exc
 
 
-def extract_output_text(response) -> str | None:
-    """Read the text convenience property returned by the Gemini SDK."""
-    return getattr(response, "text", None)
-
-
-def gemini_error(exc: Exception) -> HTTPException:
-    """Convert provider failures into safe, useful API errors."""
-    status = getattr(exc, "code", None) or getattr(exc, "status_code", None)
-    message = str(exc).lower()
-    if status == 429 or "resource_exhausted" in message or "quota" in message:
-        return HTTPException(status_code=429, detail="The AI service has reached its current usage limit. Please try again later.")
-    if status in (401, 403) or "api key" in message or "permission_denied" in message:
-        return HTTPException(status_code=503, detail="Google Gemini rejected the server credentials. Check GEMINI_API_KEY and its API access.")
-    logger.exception("Gemini API request failed.")
-    return HTTPException(status_code=502, detail="Gemini could not complete this request. Check the model setting and try again.")
-
-
-async def generate_gemini(contents, *, system_instruction: str, response_schema=None, max_output_tokens: int = 1400):
-    """Run the synchronous Google Gen AI SDK off the event loop."""
-    if gemini_client is None:
-        raise HTTPException(status_code=503, detail="The AI service is not configured. Add GEMINI_API_KEY to the server environment.")
-    config_args = {
-        "system_instruction": system_instruction,
-        "max_output_tokens": max_output_tokens,
-    }
-    if response_schema is not None:
-        config_args["response_mime_type"] = "application/json"
-        config_args["response_schema"] = response_schema
-    config = types.GenerateContentConfig(**config_args)
+def extract_output_text(payload: dict) -> str | None:
+    """Extract the assistant's visible text from an OpenAI-compatible chat completion."""
     try:
-        return await asyncio.to_thread(
-            gemini_client.models.generate_content,
-            model=GEMINI_MODEL,
-            contents=contents,
-            config=config,
-        )
-    except Exception as exc:
-        raise gemini_error(exc) from exc
-
-
-def gemini_history(messages):
-    """Convert saved chat messages into Gemini user/model content turns."""
-    converted = []
-    for item in messages:
-        role = "model" if item.role == "assistant" else "user"
-        if not item.content:
-            continue
-        converted.append(types.Content(role=role, parts=[types.Part.from_text(text=item.content)]))
-    return converted
+        message = payload["choices"][0]["message"]
+    except (KeyError, IndexError, TypeError):
+        return None
+    content = message.get("content")
+    if isinstance(content, str):
+        return content.strip() or None
+    if isinstance(content, list):
+        pieces = [part.get("text", "") for part in content if isinstance(part, dict) and isinstance(part.get("text"), str)]
+        combined = "\n".join(piece for piece in pieces if piece).strip()
+        return combined or None
+    return None
 
 
 def analysis_context_text(analysis: InitialAnalysis) -> str:
@@ -306,10 +269,10 @@ def serialize_message(message: ConversationMessage) -> dict:
 
 
 def check_ai_configuration() -> None:
-    if not GEMINI_API_KEY:
+    if not NVIDIA_API_KEY:
         raise HTTPException(
             status_code=503,
-            detail="The AI service is not configured yet. Add GEMINI_API_KEY to the server environment, then restart the service.",
+            detail="The AI service is not configured yet. Add NVIDIA_API_KEY to the server environment, then restart the service.",
         )
 
 
@@ -321,6 +284,32 @@ def check_database_configuration(request: Request) -> None:
         )
 
 
+async def call_nvidia(body: dict, timeout: float = 120.0) -> dict:
+    """Call NVIDIA's OpenAI-compatible Chat Completions endpoint."""
+    headers = {
+        "Authorization": f"Bearer {NVIDIA_API_KEY}",
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+    }
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            response = await client.post(NVIDIA_CHAT_COMPLETIONS_URL, headers=headers, json=body)
+    except httpx.TimeoutException as exc:
+        raise HTTPException(status_code=504, detail="The AI took too long to respond. Please try again.") from exc
+    except httpx.RequestError as exc:
+        raise HTTPException(status_code=502, detail="The server could not reach NVIDIA's AI service. Check the connection and try again.") from exc
+
+    if response.status_code == 401:
+        raise HTTPException(status_code=503, detail="NVIDIA rejected the server credentials. Check NVIDIA_API_KEY in your server environment.")
+    if response.status_code == 429:
+        raise HTTPException(status_code=429, detail="NVIDIA's AI service is busy or its usage limit has been reached. Please try again later.")
+    if response.is_error:
+        logger.error("NVIDIA API error %s: %s", response.status_code, response.text[:1500])
+        raise HTTPException(status_code=502, detail="NVIDIA's AI service could not complete this request. Check the model setting and API access.")
+    try:
+        return response.json()
+    except ValueError as exc:
+        raise HTTPException(status_code=502, detail="NVIDIA's AI service returned an unreadable response. Please try again.") from exc
 
 
 # A small per-session limit helps prevent accidental rapid-fire API requests.
@@ -362,11 +351,10 @@ app = FastAPI(
 def health_check(request: Request) -> dict:
     return {
         "status": "ok" if getattr(request.app.state, "database_ready", False) else "degraded",
-        "ai_configured": bool(GEMINI_API_KEY),
+        "ai_configured": bool(NVIDIA_API_KEY),
         "database_ready": bool(getattr(request.app.state, "database_ready", False)),
         "database_type": "sqlite (local development)" if IS_SQLITE else "postgresql",
-        "provider": "Google Gemini",
-        "model": GEMINI_MODEL if GEMINI_API_KEY else None,
+        "model": NVIDIA_MODEL if NVIDIA_API_KEY else None,
     }
 
 
@@ -387,31 +375,45 @@ async def create_exploration(
     if (image is None or not image.filename) and not object_hint:
         raise HTTPException(status_code=400, detail="Add a photo or a short description of the object to begin.")
 
-    prompt_parts = [f"Learner level: {learning_level}."]
-    if object_hint:
-        prompt_parts.append(f"Learner's optional description or question: {object_hint}")
+    user_content: list[dict] = []
     if image is not None and image.filename:
         raw_bytes = await image.read(MAX_IMAGE_BYTES + 1)
         if len(raw_bytes) > MAX_IMAGE_BYTES:
             raise HTTPException(status_code=413, detail="The photo is larger than 5 MB. Please choose a smaller image.")
         if not raw_bytes:
             raise HTTPException(status_code=400, detail="The uploaded image is empty.")
-        # Validate and re-encode the image, then pass the bytes directly to Gemini.
         data_url = image_data_url(raw_bytes)
-        encoded = data_url.split(",", 1)[1]
-        image_bytes = base64.b64decode(encoded)
-        parts = [types.Part.from_text(text="\n".join(prompt_parts) + "\nPlease investigate the object shown in the attached image."),
-                 types.Part.from_bytes(data=image_bytes, mime_type="image/jpeg")]
+        user_content.append({"type": "image_url", "image_url": {"url": data_url}})
+
+    prompt_parts = [f"Learner level: {learning_level}."]
+    if object_hint:
+        prompt_parts.append(f"Learner's optional description or question: {object_hint}")
+    if image is not None and image.filename:
+        prompt_parts.append("Please investigate the object shown in the attached image.")
     else:
         prompt_parts.append("Please investigate the object described by the learner.")
-        parts = [types.Part.from_text(text="\n".join(prompt_parts))]
+    user_content.insert(0, {"type": "text", "text": "\n".join(prompt_parts)})
 
-    response_payload = await generate_gemini(
-        [types.Content(role="user", parts=parts)],
-        system_instruction=SYSTEM_PROMPT,
-        response_schema=InitialAnalysis,
-        max_output_tokens=1800,
-    )
+    response_payload = await call_nvidia({
+        "model": NVIDIA_MODEL,
+        "messages": [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": user_content},
+        ],
+        "response_format": {
+            "type": "json_schema",
+            "json_schema": {
+                "name": "object_physics_investigation",
+                "strict": True,
+                "schema": ANALYSIS_SCHEMA,
+            },
+        },
+        "temperature": 0.6,
+        "top_p": 0.95,
+        "max_tokens": 4096,
+        "reasoning_effort": "low",
+        "stream": False,
+    })
     output_text = extract_output_text(response_payload)
     if not output_text:
         raise HTTPException(status_code=502, detail="The AI could not produce a usable investigation. Try a clearer photo or description.")
@@ -507,15 +509,22 @@ async def add_message(exploration_id: uuid.UUID, body: ChatInput, request: Reque
             .order_by(ConversationMessage.id)
         ).all()
         context_items = history if len(history) <= MAX_CONTEXT_MESSAGES else history[:2] + history[-(MAX_CONTEXT_MESSAGES - 2):]
-        model_input = gemini_history(context_items)
-        model_input.append(types.Content(role="user", parts=[types.Part.from_text(text=body.message.strip())]))
+        model_input = [{"role": item.role, "content": item.content} for item in context_items]
+        model_input.append({"role": "user", "content": body.message.strip()})
         learning_level = exploration.learning_level
 
-    response_payload = await generate_gemini(
-        model_input,
-        system_instruction=SYSTEM_PROMPT + f"\n\nThe learner's explanation level is: {learning_level}.",
-        max_output_tokens=1400,
-    )
+    response_payload = await call_nvidia({
+        "model": NVIDIA_MODEL,
+        "messages": [
+            {"role": "system", "content": SYSTEM_PROMPT + f"\n\nThe learner's explanation level is: {learning_level}."},
+            *model_input,
+        ],
+        "temperature": 0.7,
+        "top_p": 0.95,
+        "max_tokens": 4096,
+        "reasoning_effort": "low",
+        "stream": False,
+    })
     assistant_text = extract_output_text(response_payload)
     if not assistant_text:
         raise HTTPException(status_code=502, detail="The AI could not complete that reply. Please send your message again.")

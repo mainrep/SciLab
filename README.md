@@ -5,7 +5,7 @@ AI Science Lab is a full-stack, AI-guided Physics exploration application. A lea
 ## What the application does
 
 1. Accepts a photo from the camera, gallery, or drag-and-drop, plus an optional written observation or question.
-2. Sends the image and learning level to a Python FastAPI backend. The backend validates the image, removes embedded EXIF metadata, resizes it, and sends it to the configured vision-capable Google Gemini model.
+2. Sends the image and learning level to a Python FastAPI backend. The backend validates the image, removes embedded EXIF metadata, resizes it, and sends it to the configured NVIDIA vision-language model.
 3. Asks the AI to identify visible features cautiously and generate relevant Physics connections in a structured response. There are no predefined object buttons or hard-coded object explanations.
 4. Opens a conversation where the learner can ask follow-up questions, request examples, make predictions, and receive adaptive explanations from the AI.
 5. Saves text messages and the generated analysis to PostgreSQL (Neon when deployed), so the current conversation can be restored on the same browser/device. Uploaded image files are not stored in the app database.
@@ -14,7 +14,7 @@ AI Science Lab is a full-stack, AI-guided Physics exploration application. A lea
 
 ```text
 ai-science-lab/
-├── main.py                  # FastAPI API, image processing, Google Gemini integration, database models
+├── main.py                  # FastAPI API, image processing, NVIDIA API integration, database models
 ├── requirements.txt         # Python dependencies
 ├── .env.example             # Safe template; copy to .env for local secrets
 ├── .gitignore
@@ -48,12 +48,12 @@ cp .env.example .env
 Use an API project/key managed by a parent/guardian or teacher with their permission. API requests may incur charges, so agree on a usage limit before testing. Add the private key to `.env`:
 
 ```env
-GEMINI_API_KEY=your_private_api_key
-GEMINI_MODEL=gemini-3.8-flash
+NVIDIA_API_KEY=your_private_nvidia_api_key
+NVIDIA_MODEL=nvidia/nemotron-3.5-super-vl-120b-a12b
 DATABASE_URL=
 ```
 
-The default model is configurable. If your API project does not have access to it, set `GEMINI_MODEL` to a vision-capable model available to your project. Do not put the key in any frontend file, commit it to GitHub, or share it in a screenshot/chat.
+The default model is `nvidia/nemotron-3.5-super-vl-120b-a12b`. You can change `NVIDIA_MODEL` if you later select another compatible NVIDIA model. Do not put the key in any frontend file, commit it to GitHub, or share it in a screenshot/chat.
 
 When `DATABASE_URL` is empty, the app uses a local SQLite file (`ai_science_lab.db`) for development. Start the application:
 
@@ -83,8 +83,8 @@ The recommended arrangement is one Render web service serving both the frontend 
 
    | Variable | Value |
    |---|---|
-   | `GEMINI_API_KEY` | Your private Google Gemini API key |
-   | `GEMINI_MODEL` | `gemini-3.8-flash`, or another vision-capable model available to your API project |
+   | `NVIDIA_API_KEY` | Your private NVIDIA API key |
+   | `NVIDIA_MODEL` | `nvidia/nemotron-3.5-super-vl-120b-a12b` |
    | `DATABASE_URL` | The Neon PostgreSQL connection string |
 
 5. Deploy. Open `/api/health` on the Render URL. A correctly connected database should report `database_ready: true` and `database_type: "postgresql"`; `ai_configured: true` confirms that a key is present, not that the key/model has been authenticated. Test the first real investigation to confirm API access.
@@ -97,12 +97,12 @@ Connect Render to the GitHub repository. Later commits to the configured branch 
 
 ## Important configuration and behaviour
 
-- `GEMINI_API_KEY` is read only by Python on the server.
-- `GEMINI_MODEL` is configurable because model availability depends on the API project.
+- `NVIDIA_API_KEY` is read only by Python on the server.
+- `NVIDIA_MODEL` is configurable; the default model is NVIDIA Nemotron 3.5 Super VL 120B A12B.
 - `DATABASE_URL` selects Neon/PostgreSQL in production. Local development uses SQLite if it is empty.
 - Images are checked for supported formats, size and pixel count, reoriented, resized and re-encoded. This removes EXIF metadata such as embedded GPS information. The app does not save uploaded image files to disk or Neon.
 - Conversation text and the AI-generated textual analysis are stored in Neon so a current session can be restored. The browser keeps an unguessable session ID in local storage. There are no accounts or cross-device sync in this release. Use **Delete conversation** to remove the stored session from the app database.
-- Gemini processes the image and conversation to generate a response. Review Google AI Studio / Gemini API data-use terms and account settings before using this with other students. Google's published pricing documentation distinguishes free and paid tiers; content handling can differ by tier. Do not upload faces, private documents or sensitive personal information.
+- The NVIDIA Chat Completions API request sets `store: false`. The provider still processes the image and conversation to generate a response; review current provider data controls and policies before using this with other students.
 - AI-generated science explanations can be incorrect. Verify important claims against trusted educational materials or a teacher.
 - The service worker caches the app shell for offline opening. Live image analysis and chat require an internet connection.
 - Camera access and PWA installation require HTTPS in production. `localhost` is allowed for local development.
@@ -111,3 +111,11 @@ Connect Render to the GitHub repository. Later commits to the configured branch 
 ## Before inviting other students
 
 This build is intended for controlled testing. Before wider public use, add authentication or a stronger session-access model, a privacy/consent notice appropriate to your school, provider and database usage monitoring, explicit cost limits, robust rate limiting across multiple server instances, backups, and a reviewed data-retention policy. Do not invite users to upload faces, private documents, or sensitive personal data.
+
+
+### NVIDIA API notes
+
+- The backend calls `https://integrate.api.nvidia.com/v1/chat/completions` using `NVIDIA_API_KEY` as a Bearer token.
+- The model ID is `nvidia/nemotron-3.5-super-vl-120b-a12b`.
+- The endpoint supports image inputs and JSON-schema structured output according to NVIDIA’s API reference.
+- NVIDIA’s hosted trial service may log inputs and outputs under its trial terms. Do not use it for confidential information or personal data.

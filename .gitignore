@@ -1,7 +1,19 @@
+# Secrets and local environment
 .env
 .env.*
 !.env.example
+
+# Python
 __pycache__/
 *.py[cod]
 .venv/
 venv/
+
+# Local database and runtime files
+ai_science_lab.db
+*.sqlite
+*.sqlite3
+
+# Editor / OS
+.DS_Store
+.vscode/
