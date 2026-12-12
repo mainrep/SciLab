@@ -1,122 +1,113 @@
-# AI Science Lab — AI + PWA build (v0.2)
+# AI Science Lab
 
-AI Science Lab is a mobile-friendly Progressive Web App for exploring school-level Physics through everyday objects. It accepts either a photo taken with a device camera, a photo chosen from the gallery, or a text-only object description.
+AI Science Lab is a full-stack, AI-guided Physics exploration application. A learner can photograph or describe an everyday object, receive a dynamically generated scientific investigation, and then continue with an open-ended AI tutoring conversation.
 
-## Main user journey
+## What the application does
 
-1. Take a photo or choose an image; optionally add a short description.
-2. The browser sends the file and learning level to the FastAPI backend.
-3. The backend validates and compresses the image, removing its embedded EXIF metadata.
-4. The backend calls the OpenAI Responses API using an authenticated HTTP POST and a vision-capable model. Structured Outputs asks the model to return a consistent JSON object containing the object, 2–4 Physics concepts, explanations, a misconception, a prediction question, feedback and a further-exploration question.
-6. The backend validates the response and sends JSON to the browser.
-7. JavaScript renders the concepts and learning activities.
+1. Accepts a photo from the camera, gallery, or drag-and-drop, plus an optional written observation or question.
+2. Sends the image and learning level to a Python FastAPI backend. The backend validates the image, removes embedded EXIF metadata, resizes it, and sends it to the configured vision-capable OpenAI model.
+3. Asks the AI to identify visible features cautiously and generate relevant Physics connections in a structured response. There are no predefined object buttons or hard-coded object explanations.
+4. Opens a conversation where the learner can ask follow-up questions, request examples, make predictions, and receive adaptive explanations from the AI.
+5. Saves text messages and the generated analysis to PostgreSQL (Neon when deployed), so the current conversation can be restored on the same browser/device. Uploaded image files are not stored in the app database.
 
 ## Project structure
 
 ```text
-ai_science_lab_v2/
-├── main.py                  # FastAPI backend + OpenAI API integration
+ai-science-lab/
+├── main.py                  # FastAPI API, image processing, OpenAI integration, database models
 ├── requirements.txt         # Python dependencies
-├── .env.example             # Template for server-side configuration
-├── .gitignore               # Prevents secrets/virtual environments being committed
+├── .env.example             # Safe template; copy to .env for local secrets
+├── .gitignore
+├── render.yaml              # Render deployment blueprint
 ├── README.md
 ├── LEARNING_GUIDE.md
-└── frontend/
-    ├── index.html           # Page structure and camera/gallery inputs
-    ├── styles.css           # Responsive styling
-    ├── app.js               # Browser interactions and API request
-    ├── manifest.webmanifest # PWA name, icons and display configuration
-    ├── sw.js                # Offline app-shell cache
-    └── icons/               # Required PWA icon sizes
+└── static/
+    ├── index.html
+    ├── styles.css
+    ├── app.js
+    ├── manifest.webmanifest
+    ├── sw.js
+    └── icons/
 ```
 
-## Requirements
+The frontend is served by FastAPI from `static/`. Keeping it in a separate folder is intentional: the public static-file server must not expose `main.py`, `.env`, the SQLite database, or deployment configuration.
 
-- Python 3.10 or newer (Python 3.11 recommended).
-- An OpenAI API key managed by a parent/guardian or teacher. API usage may incur charges; agree on a usage limit before testing.
-- Internet access for live AI analysis.
+When replacing an earlier copy of the project, remove the old root-level `index.html`, `styles.css`, `app.js`, `sw.js`, `manifest.webmanifest`, the old root `icons/` folder, and any old `frontend/` folder after extracting this archive. The current frontend files belong in `static/`; do not delete the new `static/` folder.
 
-Do not put an API key in `app.js`, HTML, CSS, GitHub Pages, or any public repository. The API key belongs only in the backend `.env` file. Do not paste the key into a chat or share it with anyone.
+## Local development in a Codespace
 
-## Run locally (VS Code)
-
-Open a terminal in the project root (the folder containing `main.py`).
-
-### 1. Create a virtual environment
-
-macOS/Linux:
+Open the repository in a Codespace terminal (not the github.dev editor). In the repository root:
 
 ```bash
-python3 -m venv .venv
+python -m venv .venv
 source .venv/bin/activate
-```
-
-Windows PowerShell:
-
-```powershell
-py -m venv .venv
-.venv\Scripts\Activate.ps1
-```
-
-### 2. Install packages
-
-```bash
 python -m pip install -r requirements.txt
+cp .env.example .env
 ```
 
-### 3. Add the API key
-
-Copy `.env.example` to a new file named `.env`, then put the server-side API key in it:
+Use an API project/key managed by a parent/guardian or teacher with their permission. API requests may incur charges, so agree on a usage limit before testing. Add the private key to `.env`:
 
 ```env
-OPENAI_API_KEY=your_key_goes_here
-OPENAI_MODEL=gpt-5.4-mini
+OPENAI_API_KEY=your_private_api_key
+OPENAI_MODEL=gpt-6-luna
+DATABASE_URL=
 ```
 
-Keep `.env` private. The supplied `.gitignore` excludes it from Git.
+The default model is configurable. If your API project does not have access to it, set `OPENAI_MODEL` to a vision-capable model available to your project. Do not put the key in any frontend file, commit it to GitHub, or share it in a screenshot/chat.
 
-### 4. Start the server
+When `DATABASE_URL` is empty, the app uses a local SQLite file (`ai_science_lab.db`) for development. Start the application:
 
 ```bash
-uvicorn main:app --reload --host 127.0.0.1 --port 8000
+uvicorn main:app --host 0.0.0.0 --port 8000 --reload
 ```
 
-Open `http://127.0.0.1:8000` in your browser. The health endpoint is `http://127.0.0.1:8000/api/health`.
+Open the forwarded port 8000 in the Codespace. The API health status is at `/api/health`, and the interactive API documentation is at `/docs`.
 
-The browser must use the same FastAPI origin so the relative `/api/analyze` request works without CORS configuration.
+## Production deployment: GitHub + Render + Neon
 
-## Test the app
+The recommended arrangement is one Render web service serving both the frontend and backend, with Neon PostgreSQL storing conversation text. This keeps frontend and API on one HTTPS origin and avoids CORS configuration.
 
-1. On a phone, open the app using the local network/secure HTTPS preview address provided by your development environment, or test on the deployed HTTPS site. Camera access and PWA service workers require a secure context (HTTPS) except for localhost development.
-2. Choose **Take a photo**. The app first requests an in-app camera preview and prefers the rear-facing camera. If the browser cannot provide it or permission is declined, the app offers the device camera picker as a fallback.
-3. Also test **Choose a photo** to select an existing image.
-4. Try a photo of one clear everyday object, such as a bicycle, guitar, lamp or fan.
-5. Optionally enter an object description and choose an explanation level.
-6. Explore the concepts, select one, answer the three-option question and inspect the feedback.
-7. Test an unclear or irrelevant image; the model should return an uncertainty message rather than inventing Physics connections.
-8. Open DevTools → Application → Service Workers/Manifest to inspect PWA setup. After the first visit, reload offline to confirm the app shell is cached. AI analysis itself still requires internet.
+### 1. Create a Neon database
 
-## PWA behaviour and limitations
+1. Create a PostgreSQL project in Neon.
+2. Copy its pooled connection string from the Neon dashboard. Keep the password private.
+3. In Render, set the environment variable `DATABASE_URL` to this connection string. It normally begins with `postgresql://` and includes `sslmode=require`. The application converts the URL to the psycopg SQLAlchemy driver format.
+4. The application creates its two tables (`explorations` and `conversation_messages`) on startup.
 
-- `manifest.webmanifest` provides install metadata and 192px/512px icons.
-- `sw.js` caches the app shell after the first successful visit.
-- API requests under `/api/` are deliberately not cached. AI image analysis needs an internet connection.
-- The `capture="environment"` camera input requests the outward-facing camera where a browser supports that behaviour; it is not a universal guarantee. The separate gallery input remains available.
-- Production PWA installation and camera support require HTTPS. Localhost is permitted for development.
-- On iPhone/iPad, installation is normally completed from the browser's Share menu using **Add to Home Screen**; browser installation flows vary by platform.
+### 2. Deploy the GitHub repository to Render
 
-## Image handling and privacy
+1. Push this project to GitHub. Do not commit `.env`.
+2. In Render, choose **New → Blueprint** and connect the repository, or create a Python Web Service manually.
+3. The included `render.yaml` supplies the build command, start command, and health-check path.
+4. Add the environment variables in the Render service settings. Keep the API key and Neon connection string private:
 
-- The browser does not save the selected photo in local storage.
-- The backend reads the upload into memory, checks its format and size, resizes it, converts it to JPEG, and strips EXIF metadata before sending it to the model.
-- The backend does not write uploaded images to disk.
-- The Responses API request uses `store=False`, but this does not mean that all provider-side processing/retention is disabled under every account arrangement. Review the provider's current data controls and policies before collecting student images.
-- Test with ordinary object photos only. Avoid faces, people, identity documents, location-sensitive images, and other personal information.
+   | Variable | Value |
+   |---|---|
+   | `OPENAI_API_KEY` | Your private OpenAI API key |
+   | `OPENAI_MODEL` | `gpt-6-luna`, or another vision-capable model available to your API project |
+   | `DATABASE_URL` | The Neon PostgreSQL connection string |
 
-## Deployment note
+5. Deploy. Open `/api/health` on the Render URL. A correctly connected database should report `database_ready: true` and `database_type: "postgresql"`; `ai_configured: true` confirms that a key is present, not that the key/model has been authenticated. Test the first real investigation to confirm API access.
 
-This is a full-stack application. GitHub Pages can host static HTML/CSS/JavaScript but cannot run the Python FastAPI backend. Deploy the FastAPI app on a Python-capable host with HTTPS, configure `OPENAI_API_KEY` as a server-side environment variable, and deploy the `frontend/` folder through the same app origin (as this FastAPI app is already configured to do). Keep the API key out of source control. Before public release, add server-side rate limiting, usage limits, monitoring, and suitable privacy/consent information.
+If `database_type` reports SQLite in production, `DATABASE_URL` has not been set correctly. Do not rely on a Render service's local filesystem for permanent conversation storage. The included free Render service can spin down after 15 minutes without traffic and the next request may take about a minute to wake it; this is normal for the free tier.
 
-## Current scope
+### 3. Updates
 
-The product currently focuses on Physics. It does not train a model, store user accounts, keep image history, or provide a verified textbook citation for every generated statement. AI output must be checked as part of the project's scientific-accuracy testing.
+Connect Render to the GitHub repository. Later commits to the configured branch can trigger new deployments automatically. The app does not need GitHub Pages; Render serves the static frontend and Python API together.
+
+## Important configuration and behaviour
+
+- `OPENAI_API_KEY` is read only by Python on the server.
+- `OPENAI_MODEL` is configurable because model availability depends on the API project.
+- `DATABASE_URL` selects Neon/PostgreSQL in production. Local development uses SQLite if it is empty.
+- Images are checked for supported formats, size and pixel count, reoriented, resized and re-encoded. This removes EXIF metadata such as embedded GPS information. The app does not save uploaded image files to disk or Neon.
+- Conversation text and the AI-generated textual analysis are stored in Neon so a current session can be restored. The browser keeps an unguessable session ID in local storage. There are no accounts or cross-device sync in this release. Use **Delete conversation** to remove the stored session from the app database.
+- The Responses API request sets `store: false`. The provider still processes the image and conversation to generate a response; review current provider data controls and policies before using this with other students.
+- AI-generated science explanations can be incorrect. Verify important claims against trusted educational materials or a teacher.
+- The service worker caches the app shell for offline opening. Live image analysis and chat require an internet connection.
+- Camera access and PWA installation require HTTPS in production. `localhost` is allowed for local development.
+- The session limit is 200 saved messages and the app applies a small per-session request-rate limit to help prevent accidental excess API usage.
+
+## Before inviting other students
+
+This build is intended for controlled testing. Before wider public use, add authentication or a stronger session-access model, a privacy/consent notice appropriate to your school, provider and database usage monitoring, explicit cost limits, robust rate limiting across multiple server instances, backups, and a reviewed data-retention policy. Do not invite users to upload faces, private documents, or sensitive personal data.

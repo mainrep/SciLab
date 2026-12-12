@@ -1,156 +1,96 @@
-# Learning guide — how the AI Science Lab build works
+# Understanding AI Science Lab
 
-This guide explains the purpose of each layer and the path data takes through the application.
+This guide explains the main parts of the application so you can maintain and extend it rather than treating the code as a black box.
 
-## 1. Architecture: browser → backend → AI provider → backend → browser
+## 1. The request flow
 
-**Frontend (HTML/CSS/JavaScript):** runs on the student's device. It lets the student take/choose a photo, enter an optional observation and interact with the returned Physics content.
-
-**Backend (Python + FastAPI):** runs on the server. It validates the upload, prepares the image, holds the secret API key and makes the model request. Keeping the key here is essential: JavaScript sent to a browser can be inspected by users.
-
-**AI model (Responses API):** receives image and text input and returns the structured learning content. A vision-capable model can process an image input; Structured Outputs constrains the response to the JSON schema expected by our frontend.
-
-## 2. `index.html`: the interface structure
-
-The HTML defines the elements that JavaScript later finds by ID. For instance:
-
-```html
-<input id="cameraInput" type="file" accept="image/jpeg,image/png,image/webp" capture="environment">
+```text
+Browser (static/index.html + app.js)
+        │
+        │ photo + optional description + learning level
+        ▼
+FastAPI (main.py)
+        │
+        ├── validates and re-encodes photo with Pillow
+        │
+        ├── sends image/text to OpenAI Responses API
+        │
+        └── saves the generated analysis and conversation text
+                  │
+                  ▼
+             Neon PostgreSQL
 ```
 
-- `type="file"` asks the browser to provide a file.
-- `accept="image/*"` asks for image files.
-- `capture="environment"` requests the outward-facing camera on supported devices. It is a request/hint, not a guarantee across every browser.
+Follow-up messages travel from the browser to `/api/explorations/{id}/messages`. The backend loads the saved conversation context from the database, adds the new learner message, calls the Responses API and saves the reply. The browser never contacts OpenAI directly.
 
-The PWA also has an in-app camera dialog using `navigator.mediaDevices.getUserMedia()`. It requests the outward-facing camera with `facingMode: { ideal: "environment" }`, streams frames into a `<video>` element, and captures a still frame by drawing it onto a `<canvas>`. `canvas.toBlob()` creates image bytes, which are wrapped in a `File` object and handled like a gallery photo. The `cameraInput` with `capture="environment"` is a fallback for browsers where the live camera API is unavailable or permission is declined. The separate `galleryInput` has no `capture` attribute, allowing a normal photo-library/file-picker route.
+## 2. Frontend
 
-## 3. `styles.css`: responsive behaviour
+- `static/index.html` defines the upload screen, camera dialog and conversation view.
+- `static/styles.css` controls layout and responsive appearance.
+- `static/app.js` connects buttons to behaviour: camera permission, photo selection, drag-and-drop, API requests, rendering messages and restoring the current session.
+- `static/manifest.webmanifest` and `static/sw.js` define install metadata and app-shell caching.
 
-The original style system uses CSS Grid, Flexbox, `clamp()` and media queries. For example, the two input cards sit side-by-side on wide screens and become a single column below 760px. Touch controls have larger minimum heights than small desktop-only controls.
+Model-generated text is inserted with `textContent`, not `innerHTML`. This prevents generated text from being interpreted as HTML or JavaScript.
 
-CSS variables such as `--blue` and `--ink` keep the palette consistent. Change a variable in `:root` to change that colour throughout the interface.
+## 3. Backend
 
-## 4. `app.js`: browser-side logic
+`main.py` contains the FastAPI routes:
 
-### A. DOM references
+| Route | Purpose |
+|---|---|
+| `GET /api/health` | Reports whether the AI key and database are configured |
+| `POST /api/explorations` | Analyses a photo or written object description and creates a saved investigation |
+| `GET /api/explorations/{id}` | Restores a saved investigation |
+| `POST /api/explorations/{id}/messages` | Continues the AI conversation |
+| `DELETE /api/explorations/{id}` | Deletes the session and its stored messages |
 
-```js
-const objectInput = document.getElementById("objectInput");
-```
+`SYSTEM_PROMPT` defines the AI's teaching behaviour. `ANALYSIS_SCHEMA` defines the first response's data structure. The AI chooses concepts dynamically from the supplied image or description. No object-specific answers are written in the frontend.
 
-`document` represents the loaded page. `getElementById()` returns the HTML element with that ID so JavaScript can read or update it.
+## 4. Image processing
 
-### B. Event listeners
+`image_data_url()` uses Pillow to:
 
-```js
-button.addEventListener("click", analyzeObject);
-```
+1. Confirm the file is a supported JPEG, PNG or WEBP image.
+2. Enforce the upload and pixel limits.
+3. Correct image orientation.
+4. Resize large images.
+5. Re-encode as JPEG, which discards embedded EXIF metadata.
+6. Convert the processed image into a Base64 data URL for the Responses API.
 
-This registers a function to run when a user clicks a button. Other listeners respond to file selection, drag-and-drop, online/offline changes, and PWA installation events.
+The original image is held in memory for the request and is not saved in the application database or filesystem.
 
-### C. File objects and previews
+## 5. AI integration
 
-When a user chooses a photo, the browser gives JavaScript a `File` object. A `File` is a browser representation of a local file; it can be appended to a `FormData` object and sent in a request.
+`call_openai()` sends an authenticated HTTP request to `https://api.openai.com/v1/responses`. The API key is read from `OPENAI_API_KEY` in the backend environment. The initial request uses Structured Outputs so the backend receives a predictable object containing the object name, visible observations, Physics connections and a starter question. Follow-up requests use regular text responses so the learner can have a natural conversation.
 
-```js
-selectedImageUrl = URL.createObjectURL(file);
-imagePreview.src = selectedImageUrl;
-```
+`OPENAI_MODEL` is configurable. The default is `gpt-6-luna`; use a different vision-capable model if that model is not enabled for your API project. API model availability and billing are controlled by the API account, not by the code.
 
-`createObjectURL()` makes a temporary local URL so the browser can preview the file without uploading it. We call `URL.revokeObjectURL()` when replacing/removing it to release the browser resource.
+## 6. Database
 
-### D. `FormData` and `fetch`
+The SQLAlchemy models are:
 
-```js
-const formData = new FormData();
-formData.append("image", selectedImage, selectedImage.name);
-formData.append("object_hint", objectHint);
+- `Exploration`: the session ID, title, explanation level and timestamps.
+- `ConversationMessage`: the ordered user/assistant messages. The first assistant message also stores the structured AI analysis payload so the interface can rebuild the concept cards after a refresh.
 
-const response = await fetch("/api/analyze", {
-  method: "POST",
-  body: formData
-});
-```
+Neon PostgreSQL is used when `DATABASE_URL` is set. An empty `DATABASE_URL` selects a local SQLite file for development. The API does not need a manual SQL migration for a fresh database; it creates the tables at startup. If the schema changes later, introduce migrations rather than relying on `create_all` to alter existing tables.
 
-`FormData` packages fields and a file using the browser's multipart form format. `fetch()` sends an HTTP request. `await` pauses this async function until the server responds, without freezing the entire page.
+## 7. Safe changes to make later
 
-Do not manually set the multipart `Content-Type` header: the browser adds the required boundary automatically.
+- Change teaching style or learning-path behaviour in `SYSTEM_PROMPT` and test it using different kinds of everyday object images.
+- Change the first-analysis fields in `ANALYSIS_SCHEMA` and `InitialAnalysis` together. Update the frontend's `makeMessageElement()` to render any new fields.
+- Adjust image size and upload limits in the configuration section of `main.py` and the matching browser limit in `static/app.js`.
+- Add new database fields by creating a migration before deploying the change to an existing Neon database.
+- Keep keys and connection strings in environment variables. Never add them to frontend code, Git commits or screenshots.
 
-### E. Rendering safely
+## 8. Test checklist
 
-The model's response is untrusted text. The app uses `textContent` when adding model-generated strings to the page. It does not treat a model response as HTML. This reduces the risk that text returned by the model could be interpreted as markup or script.
-
-The concept list and multiple-choice options are built with `document.createElement()`, then inserted with `append()`.
-
-## 5. `main.py`: the backend
-
-### A. Environment variables
-
-```python
-API_KEY = os.getenv("OPENAI_API_KEY", "").strip()
-```
-
-An environment variable is configuration held outside the source code. The `.env` file is read locally by `python-dotenv`. The backend uses `httpx` to send the key in the HTTPS `Authorization: Bearer ...` request header. We never send the key to the browser.
-
-### B. FastAPI endpoint
-
-```python
-@app.post("/api/analyze")
-async def analyze_object(image: UploadFile | None = File(None), ...):
-```
-
-- `@app.post` registers a URL that accepts HTTP POST requests.
-- `UploadFile` represents the submitted photo.
-- `File()` tells FastAPI that this value comes from a multipart file field.
-- `Form()` reads text fields sent in the same `FormData` body.
-- `async` allows FastAPI to wait for network operations without blocking the server thread.
-
-### C. Image preparation
-
-The backend reads the image in memory, enforces a 5 MB limit, checks that Pillow can decode it as JPEG/PNG/WEBP, rotates it according to orientation metadata, resizes it to fit within 1600×1600 and converts it to JPEG.
-
-The image is re-encoded rather than forwarded byte-for-byte. This removes embedded EXIF metadata (which can include location information) and reduces upload size. It is not saved to disk by this app.
-
-### D. Base64 data URL
-
-The model request accepts an image URL or a Base64-encoded data URL. Base64 converts binary image bytes into text characters so the image can be included in the JSON request body. The `data:image/jpeg;base64,` prefix tells the API what kind of data follows.
-
-### E. Responses API and Structured Outputs
-
-The backend uses `httpx.AsyncClient` to make a direct HTTP `POST` request to the Responses API. The private key is sent in an `Authorization: Bearer ...` header, and the JSON request body contains:
-
-- a system instruction describing the app's teaching rules;
-- a user message with the learner's level and optional hint;
-- an `input_image` item if a photo was uploaded;
-- a JSON Schema specifying the response structure.
-
-Structured Outputs is used so the response has predictable fields such as `object_name`, `concepts`, `explanation`, and `quiz`. This is more reliable for rendering a UI than asking the model for free-form prose. Schema adherence does not prove scientific correctness, so the explanations still need human/source checking.
-
-### F. Validation
-
-The raw Responses API payload contains an `output` array. `extract_response_text()` searches that array for the completed `output_text` item. The text is decoded as JSON and checked against Pydantic models. Pydantic validates types and field constraints. Additional business rules check that a ready result includes at least two concepts. The backend returns an HTTP error when the provider is unavailable, the API key is invalid, the rate limit is reached, or the output cannot be validated.
-
-## 6. PWA files
-
-### `manifest.webmanifest`
-
-This gives the app its name, icon paths, start URL and `standalone` display mode. The 192px and 512px icons support install prompts on Chromium-based browsers.
-
-### `sw.js`
-
-A service worker is a browser-managed script that can intercept network requests. This one caches the static app shell (HTML, CSS, JavaScript, manifest and icons) after the first visit. It deliberately does not cache `/api/` requests. As a result, the app interface can reopen offline, but live AI analysis cannot run offline.
-
-A PWA/service worker generally needs HTTPS in deployment; `localhost` is allowed for local development.
-
-## 7. What you should be able to explain in your own words
-
-1. Why must the API key stay in `main.py`/the server environment rather than `app.js`?
-2. What does `getUserMedia()` return, and why must the camera tracks be stopped after capture or closing the dialog?
-3. What is the difference between a `File` object and a Base64 data URL?
-4. Why does the browser use `FormData` to send an image?
-5. What job does FastAPI perform between the browser and the AI API?
-6. Why is Structured Outputs useful when a frontend needs to display concepts and quiz questions?
-7. Why can the app shell work offline while image analysis cannot?
-8. Why does the app still need human scientific-accuracy testing even when the API returns valid JSON?
-
-Try answering these without looking at the guide. If you can explain them and trace one image from the camera to the results screen, you understand the core architecture.
+1. Upload a clear photo and confirm the AI identifies it cautiously and suggests relevant Physics concepts.
+2. Try a description-only investigation.
+3. Try a blurry or ambiguous photo and confirm the AI communicates uncertainty instead of inventing details.
+4. Try an unrelated image and confirm the AI can say that it is not a useful Physics object.
+5. Ask follow-up questions, ask for a simpler explanation, and answer a prediction question.
+6. Refresh the page and confirm the latest session restores.
+7. Delete the session and confirm it no longer restores.
+8. Test camera permission, camera denial fallback, gallery selection, drag-and-drop, invalid formats and files larger than 5 MB.
+9. Turn off the network after the first visit: the app shell should open, but live AI calls should not be made.
+10. Check `/api/health` before testing the live AI connection. Confirm both `ai_configured` and `database_ready` are true.

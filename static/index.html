@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#f7f8fc">
+  <meta name="description" content="Explore the Physics behind everyday objects with an AI science learning guide.">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="AI Science Lab">
+  <title>AI Science Lab — Explore the science around you</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="./icons/icon-192.png">
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="#top" aria-label="AI Science Lab home">
+      <span class="brand-mark" aria-hidden="true">✳</span>
+      <span>AI Science <strong>Lab</strong></span>
+    </a>
+    <div class="header-actions">
+      <span id="serviceStatus" class="service-status"><span class="status-dot"></span><span id="serviceStatusText">Checking AI service…</span></span>
+      <button id="installButton" class="install-button" type="button" hidden>Install app</button>
+    </div>
+  </header>
+
+  <main id="top" class="page-shell">
+    <section id="startView" class="start-view">
+      <div class="intro-section">
+        <p class="eyebrow">SCIENCE IS ALL AROUND YOU</p>
+        <h1>Look closer.<br><span>Ask why.</span></h1>
+        <p class="intro-copy">Choose something from the world around you. AI Science Lab will help you uncover the Physics behind it, ask better questions and follow your curiosity.</p>
+        <div id="offlineNotice" class="offline-notice" role="status" hidden>You are offline. You can open the app, but a live AI investigation needs an internet connection.</div>
+      </div>
+
+      <section class="workspace" aria-labelledby="start-heading">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">STEP 01 · START WITH AN OBJECT</p>
+            <h2 id="start-heading">What would you like to investigate?</h2>
+            <p class="section-copy">A photo helps the AI see the object. You can also describe it in your own words.</p>
+          </div>
+          <span class="step-count">01 <span>/</span> 02</span>
+        </div>
+
+        <div class="input-grid">
+          <section class="upload-card" aria-labelledby="upload-heading">
+            <div class="card-topline">
+              <div>
+                <h3 id="upload-heading">Add a photo</h3>
+                <p class="muted">Take a new picture or choose one from your device.</p>
+              </div>
+              <span class="optional-label">OPTIONAL</span>
+            </div>
+            <div class="photo-actions">
+              <button id="takePhotoButton" class="photo-button photo-primary" type="button"><span aria-hidden="true">◎</span> Take a photo</button>
+              <button id="choosePhotoButton" class="photo-button" type="button"><span aria-hidden="true">↑</span> Choose a photo</button>
+            </div>
+            <input id="cameraInput" class="visually-hidden" type="file" accept="image/jpeg,image/png,image/webp" capture="environment">
+            <input id="galleryInput" class="visually-hidden" type="file" accept="image/jpeg,image/png,image/webp">
+            <div id="dropZone" class="drop-zone" tabindex="0" role="button" aria-label="Choose an image or drag one here">
+              <div id="uploadPrompt" class="upload-prompt">
+                <span class="upload-icon" aria-hidden="true">＋</span>
+                <strong>Drop an image here</strong>
+                <span>or use one of the buttons above</span>
+                <small>JPG, PNG or WEBP · up to 5 MB</small>
+              </div>
+              <img id="imagePreview" class="image-preview" alt="Preview of the selected object" hidden>
+            </div>
+            <div class="photo-footer">
+              <p id="imageMessage" class="muted">A clear photo of one everyday object works best.</p>
+              <button id="removeImageButton" class="text-button" type="button" hidden>Remove photo</button>
+            </div>
+          </section>
+
+          <section class="object-card" aria-labelledby="context-heading">
+            <div class="card-topline">
+              <div>
+                <h3 id="context-heading">Add a little context</h3>
+                <p class="muted">What is it? What have you noticed? What are you curious about?</p>
+              </div>
+              <span class="optional-label">OPTIONAL</span>
+            </div>
+            <label class="field-label" for="objectInput">Description or question</label>
+            <textarea id="objectInput" class="object-input object-textarea" maxlength="500" rows="5" placeholder="For example: This is a bicycle. I am curious about how its brakes slow it down."></textarea>
+            <label class="field-label level-label" for="learningLevel">Explanation level</label>
+            <select id="learningLevel" class="object-input">
+              <option value="early secondary (approximately ages 11–14)">Early secondary</option>
+              <option value="middle secondary (approximately ages 14–16)" selected>Middle secondary</option>
+              <option value="introductory high-school Physics">Introductory high-school Physics</option>
+            </select>
+            <button id="analyzeButton" class="primary-button" type="button">Start exploring <span aria-hidden="true">→</span></button>
+            <p id="inputMessage" class="input-message" role="status" aria-live="polite"></p>
+            <p class="privacy-note">The photo is sent to the AI for analysis, then discarded by this app. Your text conversation is saved so you can return to it. Avoid uploading people, faces, documents or personal information.</p>
+          </section>
+        </div>
+      </section>
+      <p class="learning-note"><strong>Think, question, discover.</strong> AI explanations can contain errors. Check important scientific claims against reliable learning materials or a teacher.</p>
+      <section id="recentSection" class="recent-section" aria-labelledby="recentHeading" hidden>
+        <div class="recent-heading"><div><p class="eyebrow">PICK UP WHERE YOU LEFT OFF</p><h2 id="recentHeading">Recent investigations</h2></div></div>
+        <div id="recentList" class="recent-list"></div>
+      </section>
+    </section>
+
+    <section id="chatView" class="chat-view" hidden aria-labelledby="investigationTitle">
+      <div class="chat-heading">
+        <div>
+          <p class="eyebrow">YOUR INVESTIGATION</p>
+          <h1 id="investigationTitle">Let's explore.</h1>
+          <p id="investigationMeta" class="intro-copy">Ask questions, test ideas and follow the science.</p>
+        </div>
+        <div class="chat-heading-actions">
+          <button id="newInvestigationButton" class="secondary-button" type="button">＋ New investigation</button>
+          <button id="deleteInvestigationButton" class="subtle-button" type="button">Delete conversation</button>
+        </div>
+      </div>
+
+      <div class="learning-layout">
+        <aside class="guide-card">
+          <div class="guide-icon" aria-hidden="true">✳</div>
+          <h2>Your science guide</h2>
+          <p>Explore at your own pace. Ask for a simpler explanation, a real-world example, or a question that tests your understanding.</p>
+          <div class="guide-divider"></div>
+          <p class="guide-label">TRY ASKING</p>
+          <button class="suggestion-button" type="button" data-prompt="Could you explain the most important idea more simply, step by step?">Explain an idea simply <span>→</span></button>
+          <button class="suggestion-button" type="button" data-prompt="Can you give me a different real-world example of this concept?">Give me an example <span>→</span></button>
+          <button class="suggestion-button" type="button" data-prompt="Can you ask me one question to check whether I understand this? Please wait for my answer before explaining it.">Test my understanding <span>→</span></button>
+          <div class="guide-reminder">You are in control of the investigation. Follow the questions that interest you.</div>
+        </aside>
+
+        <section class="conversation-panel" aria-label="Science conversation">
+          <div class="conversation-topbar">
+            <div><span class="live-dot"></span><strong>Learning conversation</strong></div>
+            <span id="savedStatus" class="saved-status">Saved to your session</span>
+          </div>
+          <div id="messageList" class="message-list" aria-live="polite" aria-relevant="additions"></div>
+          <div id="typingIndicator" class="typing-indicator" hidden><span></span><span></span><span></span><em>Thinking through the Physics…</em></div>
+          <form id="chatForm" class="chat-composer">
+            <label class="visually-hidden" for="chatInput">Your message</label>
+            <textarea id="chatInput" rows="2" maxlength="3000" placeholder="Ask a question or share your prediction…" required></textarea>
+            <div class="composer-footer">
+              <span>Enter to send · Shift + Enter for a new line</span>
+              <button id="sendButton" class="send-button" type="submit" aria-label="Send message">Send <span aria-hidden="true">↑</span></button>
+            </div>
+          </form>
+        </section>
+      </div>
+      <p class="chat-privacy-note">Your text messages are saved in the connected database so this investigation can be restored on this device. Uploaded images are not retained by the app.</p>
+    </section>
+
+    <div id="cameraPanel" class="camera-panel" role="dialog" aria-modal="true" aria-labelledby="cameraHeading" hidden>
+      <div class="camera-dialog">
+        <div class="camera-dialog-heading">
+          <div><p class="eyebrow">CAMERA</p><h2 id="cameraHeading">Take a picture</h2></div>
+          <button id="closeCameraButton" class="camera-close-button" type="button" aria-label="Close camera">×</button>
+        </div>
+        <video id="cameraVideo" class="camera-video" autoplay playsinline muted></video>
+        <canvas id="cameraCanvas" hidden></canvas>
+        <p id="cameraMessage" class="muted">Point the camera at one everyday object.</p>
+        <div class="camera-controls">
+          <button id="capturePhotoButton" class="primary-button" type="button">Capture photo</button>
+          <button id="cameraFallbackButton" class="photo-button" type="button">Use device camera picker</button>
+        </div>
+      </div>
+    </div>
+
+    <footer class="site-footer">
+      <span>AI SCIENCE LAB</span>
+      <span>Learn by observing the world around you.</span>
+    </footer>
+  </main>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
