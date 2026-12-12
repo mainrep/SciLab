@@ -13,7 +13,7 @@ FastAPI (main.py)
         │
         ├── validates and re-encodes photo with Pillow
         │
-        ├── sends image/text to OpenAI Responses API
+        ├── sends image/text to Google Gemini API
         │
         └── saves the generated analysis and conversation text
                   │
@@ -21,7 +21,7 @@ FastAPI (main.py)
              Neon PostgreSQL
 ```
 
-Follow-up messages travel from the browser to `/api/explorations/{id}/messages`. The backend loads the saved conversation context from the database, adds the new learner message, calls the Responses API and saves the reply. The browser never contacts OpenAI directly.
+Follow-up messages travel from the browser to `/api/explorations/{id}/messages`. The backend loads the saved conversation context from the database, adds the new learner message, calls the Gemini API and saves the reply. The browser never contacts Google Gemini directly.
 
 ## 2. Frontend
 
@@ -55,15 +55,15 @@ Model-generated text is inserted with `textContent`, not `innerHTML`. This preve
 3. Correct image orientation.
 4. Resize large images.
 5. Re-encode as JPEG, which discards embedded EXIF metadata.
-6. Convert the processed image into a Base64 data URL for the Responses API.
+6. Convert the processed image into a JPEG bytes for Gemini image input.
 
 The original image is held in memory for the request and is not saved in the application database or filesystem.
 
 ## 5. AI integration
 
-`call_openai()` sends an authenticated HTTP request to `https://api.openai.com/v1/responses`. The API key is read from `OPENAI_API_KEY` in the backend environment. The initial request uses Structured Outputs so the backend receives a predictable object containing the object name, visible observations, Physics connections and a starter question. Follow-up requests use regular text responses so the learner can have a natural conversation.
+`generate_gemini()` uses the official Google Gen AI Python SDK (`google-genai`) to call the Gemini API. The key is read from `GEMINI_API_KEY` in the backend environment. The initial request uses JSON structured output based on the `InitialAnalysis` Pydantic model, so the backend receives a predictable object containing the object name, visible observations, Physics connections and a starter question. Follow-up requests send the saved conversation turns back to Gemini so the learner can have a continuing conversation. The SDK call runs in a worker thread so it does not block FastAPI's event loop.
 
-`OPENAI_MODEL` is configurable. The default is `gpt-6-luna`; use a different vision-capable model if that model is not enabled for your API project. API model availability and billing are controlled by the API account, not by the code.
+`GEMINI_MODEL` is configurable. The default is `gemini-3.8-flash`; use a different vision-capable model if that model is not enabled for your API project. API model availability and billing are controlled by the API account, not by the code.
 
 ## 6. Database
 

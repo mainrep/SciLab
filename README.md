@@ -5,7 +5,7 @@ AI Science Lab is a full-stack, AI-guided Physics exploration application. A lea
 ## What the application does
 
 1. Accepts a photo from the camera, gallery, or drag-and-drop, plus an optional written observation or question.
-2. Sends the image and learning level to a Python FastAPI backend. The backend validates the image, removes embedded EXIF metadata, resizes it, and sends it to the configured vision-capable OpenAI model.
+2. Sends the image and learning level to a Python FastAPI backend. The backend validates the image, removes embedded EXIF metadata, resizes it, and sends it to the configured vision-capable Google Gemini model.
 3. Asks the AI to identify visible features cautiously and generate relevant Physics connections in a structured response. There are no predefined object buttons or hard-coded object explanations.
 4. Opens a conversation where the learner can ask follow-up questions, request examples, make predictions, and receive adaptive explanations from the AI.
 5. Saves text messages and the generated analysis to PostgreSQL (Neon when deployed), so the current conversation can be restored on the same browser/device. Uploaded image files are not stored in the app database.
@@ -14,7 +14,7 @@ AI Science Lab is a full-stack, AI-guided Physics exploration application. A lea
 
 ```text
 ai-science-lab/
-├── main.py                  # FastAPI API, image processing, OpenAI integration, database models
+├── main.py                  # FastAPI API, image processing, Google Gemini integration, database models
 ├── requirements.txt         # Python dependencies
 ├── .env.example             # Safe template; copy to .env for local secrets
 ├── .gitignore
@@ -48,12 +48,12 @@ cp .env.example .env
 Use an API project/key managed by a parent/guardian or teacher with their permission. API requests may incur charges, so agree on a usage limit before testing. Add the private key to `.env`:
 
 ```env
-OPENAI_API_KEY=your_private_api_key
-OPENAI_MODEL=gpt-6-luna
+GEMINI_API_KEY=your_private_api_key
+GEMINI_MODEL=gemini-3.8-flash
 DATABASE_URL=
 ```
 
-The default model is configurable. If your API project does not have access to it, set `OPENAI_MODEL` to a vision-capable model available to your project. Do not put the key in any frontend file, commit it to GitHub, or share it in a screenshot/chat.
+The default model is configurable. If your API project does not have access to it, set `GEMINI_MODEL` to a vision-capable model available to your project. Do not put the key in any frontend file, commit it to GitHub, or share it in a screenshot/chat.
 
 When `DATABASE_URL` is empty, the app uses a local SQLite file (`ai_science_lab.db`) for development. Start the application:
 
@@ -83,8 +83,8 @@ The recommended arrangement is one Render web service serving both the frontend 
 
    | Variable | Value |
    |---|---|
-   | `OPENAI_API_KEY` | Your private OpenAI API key |
-   | `OPENAI_MODEL` | `gpt-6-luna`, or another vision-capable model available to your API project |
+   | `GEMINI_API_KEY` | Your private Google Gemini API key |
+   | `GEMINI_MODEL` | `gemini-3.8-flash`, or another vision-capable model available to your API project |
    | `DATABASE_URL` | The Neon PostgreSQL connection string |
 
 5. Deploy. Open `/api/health` on the Render URL. A correctly connected database should report `database_ready: true` and `database_type: "postgresql"`; `ai_configured: true` confirms that a key is present, not that the key/model has been authenticated. Test the first real investigation to confirm API access.
@@ -97,12 +97,12 @@ Connect Render to the GitHub repository. Later commits to the configured branch 
 
 ## Important configuration and behaviour
 
-- `OPENAI_API_KEY` is read only by Python on the server.
-- `OPENAI_MODEL` is configurable because model availability depends on the API project.
+- `GEMINI_API_KEY` is read only by Python on the server.
+- `GEMINI_MODEL` is configurable because model availability depends on the API project.
 - `DATABASE_URL` selects Neon/PostgreSQL in production. Local development uses SQLite if it is empty.
 - Images are checked for supported formats, size and pixel count, reoriented, resized and re-encoded. This removes EXIF metadata such as embedded GPS information. The app does not save uploaded image files to disk or Neon.
 - Conversation text and the AI-generated textual analysis are stored in Neon so a current session can be restored. The browser keeps an unguessable session ID in local storage. There are no accounts or cross-device sync in this release. Use **Delete conversation** to remove the stored session from the app database.
-- The Responses API request sets `store: false`. The provider still processes the image and conversation to generate a response; review current provider data controls and policies before using this with other students.
+- Gemini processes the image and conversation to generate a response. Review Google AI Studio / Gemini API data-use terms and account settings before using this with other students. Google's published pricing documentation distinguishes free and paid tiers; content handling can differ by tier. Do not upload faces, private documents or sensitive personal information.
 - AI-generated science explanations can be incorrect. Verify important claims against trusted educational materials or a teacher.
 - The service worker caches the app shell for offline opening. Live image analysis and chat require an internet connection.
 - Camera access and PWA installation require HTTPS in production. `localhost` is allowed for local development.
