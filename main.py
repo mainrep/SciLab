@@ -437,6 +437,9 @@ async def create_exploration(
         with SessionLocal() as db:
             exploration = Exploration(id=exploration_id, title=title, learning_level=learning_level)
             db.add(exploration)
+            # Insert the parent row before its conversation rows. Without this explicit flush,
+            # SQLAlchemy may batch the child INSERTs first because the FK is assigned by ID.
+            db.flush()
             db.add(ConversationMessage(
                 exploration_id=exploration_id,
                 role="user",
