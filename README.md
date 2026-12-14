@@ -119,3 +119,15 @@ This build is intended for controlled testing. Before wider public use, add auth
 - The model ID is `nvidia/nemotron-3.5-super-vl-120b-a12b`.
 - The endpoint supports image inputs and JSON-schema structured output according to NVIDIA’s API reference.
 - NVIDIA’s hosted trial service may log inputs and outputs under its trial terms. Do not use it for confidential information or personal data.
+
+## First investigation input and response handling
+
+The first investigation now treats a photograph as primary visual evidence and a written description as context. Full-sentence questions are accepted; a single valid Physics connection is sufficient to begin a conversation. If the input genuinely cannot be identified, the app saves a clarification state instead of rejecting the request. The initial structured response uses NVIDIA's non-reasoning mode to leave the output budget for the required JSON.
+
+Run the parser regression tests from the repository root after installing dependencies:
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+These tests validate response parsing and fallback behaviour with simulated model outputs. They do not replace a live NVIDIA image/API test.

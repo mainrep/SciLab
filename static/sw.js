@@ -1,5 +1,5 @@
 /* App-shell caching only. API requests are never cached. */
-const CACHE_NAME = "ai-science-lab-shell-2026-12-12";
+const CACHE_NAME = "ai-science-lab-shell-2026-12-13";
 const APP_FILES = [
   "./",
   "./index.html",
